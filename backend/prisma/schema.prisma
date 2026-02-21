@@ -1,0 +1,303 @@
+// Prisma Schema - MySQL for AWS RDS
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-1.0.x", "rhel-openssl-3.0.x"]
+}
+
+// ============================================
+// CORE MODELS
+// ============================================
+
+model User {
+  id              Int      @id @default(autoincrement())
+  name            String
+  email           String   @unique
+  phone           String?  @unique
+  password        String
+  isEmailVerified Boolean  @default(false)
+  isPhoneVerified Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  documents      Document[]
+  payments       Payment[]
+  tickets        SupportTicket[]
+  orders         Order[]
+  profile        UserProfile?
+  cookieConsents CookieConsent[]
+}
+
+model UserProfile {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @unique
+  businessName String?
+  gstNumber    String?
+  panNumber    String?
+  address      String?  @db.Text
+  city         String?
+  state        String?
+  pincode      String?
+  avatar       String? // URL to avatar image
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Admin {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  role      String   @default("ADMIN") // ADMIN, SUPER_ADMIN
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================
+// SERVICES WITH CATEGORIES & SUB-SERVICES
+// ============================================
+
+model ServiceCategory {
+  id          Int      @id @default(autoincrement())
+  name        String // e.g., "Business Registration"
+  slug        String   @unique
+  description String?
+  icon        String? // Icon name or path
+  order       Int      @default(0) // Display order
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  services Service[]
+}
+
+model Service {
+  id          Int      @id @default(autoincrement())
+  categoryId  Int
+  name        String // e.g., "Private Limited Company"
+  slug        String   @unique
+  description String?  @db.LongText
+  // price          Float           // Deprecated: Moved to ServicePlan
+  // features       String?         // Deprecated: Moved to ServicePlan
+  isActive    Boolean  @default(true)
+  order       Int      @default(0) // Display order within category
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category   ServiceCategory @relation(fields: [categoryId], references: [id])
+  payments   Payment[]
+  plans      ServicePlan[]
+  orderItems OrderItem[]
+}
+
+// ============================================
+// PAYMENTS
+// ============================================
+
+model Payment {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  serviceId    Int?
+  amount       Float
+  currency     String   @default("INR")
+  status       String   @default("CREATED") // CREATED, SUCCESS, FAILED
+  orderId      String?
+  paymentId    String?
+  signature    String?
+  paymentProof String? // URL to uploaded payment screenshot
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id])
+  service Service? @relation(fields: [serviceId], references: [id])
+
+  // Relation to new Order system
+  orderRef   Order? @relation(fields: [orderRefId], references: [id])
+  orderRefId Int?
+}
+
+// ============================================
+// DOCUMENTS & SUPPORT
+// ============================================
+
+model Document {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  fileName   String
+  fileType   String
+  filePath   String
+  uploadedAt DateTime @default(now())
+
+  user    User   @relation(fields: [userId], references: [id])
+  order   Order? @relation(fields: [orderId], references: [id])
+  orderId Int?
+}
+
+model SupportTicket {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  subject    String
+  message    String
+  status     String   @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  adminReply String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model Consultation {
+  id               Int      @id @default(autoincrement())
+  fullName         String
+  email            String
+  mobile           String
+  city             String
+  preferredContact String
+  clientType       String
+  businessName     String?
+  industry         String
+  annualTurnover   String
+  services         String // Stored as JSON string
+  description      String
+  status           String   @default("NEW") // NEW, CONTACTED, CLOSED
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+// ============================================
+// AUTHENTICATION
+// ============================================
+
+model OTP {
+  id        Int      @id @default(autoincrement())
+  email     String
+  otp       String
+  type      String // EMAIL_VERIFICATION, PASSWORD_RESET
+  expiresAt DateTime
+  isUsed    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([email, type])
+}
+
+// ============================================
+// NEW ORDER & PLAN SYSTEM
+// ============================================
+
+enum PlanType {
+  BASIC
+  STANDARD
+  PREMIUM
+  ELITE
+  CUSTOM
+}
+
+model ServicePlan {
+  id              Int      @id @default(autoincrement())
+  serviceId       Int
+  planType        PlanType
+  price           Decimal  @db.Decimal(10, 2)
+  discountedPrice Decimal? @db.Decimal(10, 2)
+  shortTitle      String?
+  scopeSummary    String?  @db.Text
+  isActive        Boolean  @default(true)
+  displayOrder    Int      @default(0)
+
+  service      Service           @relation(fields: [serviceId], references: [id])
+  scopes       PlanScope[]
+  requirements PlanRequirement[]
+  orderItems   OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([serviceId, planType])
+}
+
+model PlanScope {
+  id          Int     @id @default(autoincrement())
+  planId      Int
+  title       String
+  description String?
+  isIncluded  Boolean @default(true)
+
+  plan ServicePlan @relation(fields: [planId], references: [id])
+}
+
+model PlanRequirement {
+  id          Int     @id @default(autoincrement())
+  planId      Int
+  name        String
+  isMandatory Boolean @default(true)
+
+  plan ServicePlan @relation(fields: [planId], references: [id])
+}
+
+model Order {
+  id          Int     @id @default(autoincrement())
+  userId      Int
+  orderNumber String  @unique // e.g. ORD-2023-001
+  totalAmount Decimal @db.Decimal(10, 2)
+  status      String  @default("PENDING") // PENDING, PROCESSING, COMPLETED, CANCELLED
+  notes       String?
+
+  user      User        @relation(fields: [userId], references: [id])
+  items     OrderItem[]
+  payments  Payment[]
+  documents Document[]
+  invoice   Invoice?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OrderItem {
+  id        Int @id @default(autoincrement())
+  orderId   Int
+  serviceId Int
+  planId    Int
+
+  serviceName String
+  planType    PlanType
+  price       Decimal  @db.Decimal(10, 2)
+
+  order   Order       @relation(fields: [orderId], references: [id])
+  service Service     @relation(fields: [serviceId], references: [id])
+  plan    ServicePlan @relation(fields: [planId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+model Invoice {
+  id            Int      @id @default(autoincrement())
+  orderId       Int      @unique
+  invoiceNumber String   @unique
+  pdfUrl        String?
+  generatedAt   DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+// ============================================
+// COOKIE CONSENT
+// ============================================
+
+model CookieConsent {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  ipAddress String?
+  userAgent String?
+  status    String // 'accepted', 'declined'
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User? @relation(fields: [userId], references: [id])
+}

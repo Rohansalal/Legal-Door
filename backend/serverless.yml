@@ -1,0 +1,105 @@
+org: caavinash
+app: ca-website
+service: ca-website-backend
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: ap-south-1
+  stage: ${opt:stage, 'dev'}
+  memorySize: 512
+  timeout: 29  # API Gateway max is 29 seconds
+  
+  environment:
+    NODE_ENV: production
+    DB_HOST: database-3.cxggg2oo0ixf.ap-south-1.rds.amazonaws.com
+    DB_USER: admin
+    # Use environment variable if set, otherwise fallback to known value (fixes deployment missing env vars)
+    DB_PASSWORD: ${env:DB_PASSWORD, 'admin8697'}
+    DB_NAME: cawebsite
+    DB_PORT: 3306
+    DATABASE_URL: mysql://admin:${env:DB_PASSWORD, 'admin8697'}@database-3.cxggg2oo0ixf.ap-south-1.rds.amazonaws.com:3306/cawebsite
+    JWT_SECRET: ${env:JWT_SECRET, 'your_super_secret_key_change_this'}
+    # Frontend URL for CORS - caavinash.in
+    FRONTEND_URL: "https://caavinash.in"
+    CORS_ORIGIN: "http://localhost:5173,http://localhost:3000,https://caavinash.in,https://www.caavinash.in"
+
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - logs:CreateLogGroup
+            - logs:CreateLogStream
+            - logs:PutLogEvents
+          Resource: "*"
+
+  # VPC Configuration (Optional - uncomment if RDS is in private subnet)
+  # vpc:
+  #   securityGroupIds:
+  #     - sg-07d1643d0ee0d4656
+  #   subnetIds:
+  #     - subnet-xxxx
+  #     - subnet-yyyy
+
+functions:
+  api:
+    handler: src/lambda.handler
+    events:
+      - http:
+          path: /{proxy+}
+          method: ANY
+          cors:
+            origin: 'https://www.caavinash.in,https://caavinash.in,http://localhost:5173,http://localhost:3000'
+            headers:
+              - Content-Type
+              - Authorization
+              - X-Requested-With
+              - Accept
+              - Origin
+            allowCredentials: true
+
+      - http:
+          path: /
+          method: ANY
+          cors:
+            origin: 'https://www.caavinash.in,https://caavinash.in,http://localhost:5173,http://localhost:3000'
+            headers:
+              - Content-Type
+              - Authorization
+              - X-Requested-With
+              - Accept
+              - Origin
+            allowCredentials: true
+
+
+
+
+plugins:
+  - serverless-offline
+
+custom:
+  serverless-offline:
+    httpPort: 5000
+    
+package:
+  individually: false
+  patterns:
+    - 'src/**'
+    - 'package.json'
+    - 'prisma/schema.prisma'
+    - 'node_modules/**'
+    
+    # Exclude heavy dev dependencies
+    - '!node_modules/prisma/**'
+    - '!node_modules/@serverless/**'
+    - '!node_modules/.bin/**'
+    - '!node_modules/serverless-offline/**'
+    - '!node_modules/nodemon/**'
+    
+    # Exclude heavy Prisma engines (keep only RHEL for Lambda)
+    - '!node_modules/@prisma/engines/**'
+    - '!node_modules/.prisma/client/libquery_engine-debian*'
+    - '!node_modules/.prisma/client/libquery_engine-darwin*'
+    - '!node_modules/.prisma/client/libquery_engine-windows*'
+    - '!node_modules/.prisma/client/query_engine-windows*'
